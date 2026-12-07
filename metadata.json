@@ -1,0 +1,6 @@
+{
+  "name": "Kế Toán 99",
+  "description": "Ứng dụng kế toán tổng hợp doanh nghiệp theo Thông tư 99/2025/TT-BTC: Hệ thống tài khoản, chứng từ định khoản, sổ cái, bảng cân đối số phát sinh và báo cáo tài chính.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

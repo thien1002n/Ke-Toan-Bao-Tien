@@ -1,0 +1,1099 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives & RBAC Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email_verified == true;
+    }
+
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailFormat(email) {
+      return email is string &&
+             email.size() >= 5 &&
+             email.size() <= 160 &&
+             email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function memberDocPath(ownerId, uid) {
+      return /databases/$(database)/documents/users/$(ownerId)/members/$(uid);
+    }
+
+    function isActiveMember(ownerId) {
+      return isSignedIn() &&
+             exists(memberDocPath(ownerId, request.auth.uid)) &&
+             get(memberDocPath(ownerId, request.auth.uid)).data.status == 'ACTIVE';
+    }
+
+    function memberData(ownerId) {
+      return get(memberDocPath(ownerId, request.auth.uid)).data;
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+             perms.keys().hasAll([
+               'canWriteVouchers', 'canDeleteVouchers', 'canClosePeriod',
+               'canManageAccounts', 'canWritePartners', 'canDeletePartners',
+               'canExportReports'
+             ]) &&
+             perms.keys().hasOnly([
+               'canWriteVouchers', 'canDeleteVouchers', 'canClosePeriod',
+               'canManageAccounts', 'canWritePartners', 'canDeletePartners',
+               'canExportReports'
+             ]) &&
+             perms.canWriteVouchers is bool &&
+             perms.canDeleteVouchers is bool &&
+             perms.canClosePeriod is bool &&
+             perms.canManageAccounts is bool &&
+             perms.canWritePartners is bool &&
+             perms.canDeletePartners is bool &&
+             perms.canExportReports is bool;
+    }
+
+    function matchesLegacyRoleDefaults(role, perms) {
+      return (role == 'CHIEF_ACCOUNTANT' &&
+              perms.canWriteVouchers == true &&
+              perms.canDeleteVouchers == true &&
+              perms.canClosePeriod == true &&
+              perms.canManageAccounts == true &&
+              perms.canWritePartners == true &&
+              perms.canDeletePartners == true &&
+              perms.canExportReports == true) ||
+             (role == 'ACCOUNTANT' &&
+              perms.canWriteVouchers == true &&
+              perms.canDeleteVouchers == false &&
+              perms.canClosePeriod == false &&
+              perms.canManageAccounts == false &&
+              perms.canWritePartners == true &&
+              perms.canDeletePartners == false &&
+              perms.canExportReports == true) ||
+             (role == 'VIEWER' &&
+              perms.canWriteVouchers == false &&
+              perms.canDeleteVouchers == false &&
+              perms.canClosePeriod == false &&
+              perms.canManageAccounts == false &&
+              perms.canWritePartners == false &&
+              perms.canDeletePartners == false &&
+              perms.canExportReports == true);
+    }
+
+    function hasCustomPermission(ownerId, flagName) {
+      return ('permissions' in memberData(ownerId)) &&
+             (memberData(ownerId).permissions is map) &&
+             (flagName in memberData(ownerId).permissions) &&
+             memberData(ownerId).permissions[flagName] == true;
+    }
+
+    function hasLegacyPermissions(ownerId) {
+      return !('permissions' in memberData(ownerId));
+    }
+
+    // Customizable Granular Workspace Permissions (Server-Side Enforced)
+    function canReadWorkspace(ownerId) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && memberData(ownerId).role in ['CHIEF_ACCOUNTANT', 'ACCOUNTANT', 'VIEWER', 'CUSTOM']);
+    }
+
+    function canManageAccounts(ownerId) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && (
+               hasCustomPermission(ownerId, 'canManageAccounts') ||
+               (hasLegacyPermissions(ownerId) && memberData(ownerId).role == 'CHIEF_ACCOUNTANT')
+             ));
+    }
+
+    function canWriteVoucher(ownerId, voucherType) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && (
+               (voucherType == 'KC' && (
+                 hasCustomPermission(ownerId, 'canClosePeriod') ||
+                 (hasLegacyPermissions(ownerId) && memberData(ownerId).role == 'CHIEF_ACCOUNTANT')
+               )) ||
+               (voucherType != 'KC' && (
+                 hasCustomPermission(ownerId, 'canWriteVouchers') ||
+                 (hasLegacyPermissions(ownerId) && memberData(ownerId).role in ['CHIEF_ACCOUNTANT', 'ACCOUNTANT'])
+               ))
+             ));
+    }
+
+    function canDeleteVoucher(ownerId) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && (
+               hasCustomPermission(ownerId, 'canDeleteVouchers') ||
+               (hasLegacyPermissions(ownerId) && memberData(ownerId).role == 'CHIEF_ACCOUNTANT')
+             ));
+    }
+
+    function canWritePartner(ownerId) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && (
+               hasCustomPermission(ownerId, 'canWritePartners') ||
+               (hasLegacyPermissions(ownerId) && memberData(ownerId).role in ['CHIEF_ACCOUNTANT', 'ACCOUNTANT'])
+             ));
+    }
+
+    function canDeletePartner(ownerId) {
+      return isOwner(ownerId) ||
+             (isActiveMember(ownerId) && (
+               hasCustomPermission(ownerId, 'canDeletePartners') ||
+               (hasLegacyPermissions(ownerId) && memberData(ownerId).role == 'CHIEF_ACCOUNTANT')
+             ));
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidCompanyProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.companyName is string &&
+             data.companyName.size() >= 1 &&
+             data.companyName.size() <= 120 &&
+             data.taxCode is string &&
+             data.taxCode.size() <= 30 &&
+             data.address is string &&
+             data.address.size() <= 250 &&
+             data.fiscalYear is int &&
+             data.fiscalYear >= 2020 &&
+             data.fiscalYear <= 2100 &&
+             data.accountingCurrency is string &&
+             data.accountingCurrency in ['VND', 'USD'] &&
+             data.corporateTaxRate is number &&
+             data.corporateTaxRate >= 0 &&
+             data.corporateTaxRate <= 50 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLedgerAccount(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.code is string &&
+             data.code.size() >= 3 &&
+             data.code.size() <= 12 &&
+             data.code.matches('^[0-9A-Za-z]+$') &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 160 &&
+             data.parentCode is string &&
+             data.parentCode.size() <= 12 &&
+             data.accountClass is int &&
+             data.accountClass >= 1 &&
+             data.accountClass <= 9 &&
+             data.nature is string &&
+             data.nature in ['DEBIT', 'CREDIT', 'BOTH'] &&
+             data.openingDebit is int &&
+             data.openingDebit >= 0 &&
+             data.openingDebit <= 1000000000000000 &&
+             data.openingCredit is int &&
+             data.openingCredit >= 0 &&
+             data.openingCredit <= 1000000000000000 &&
+             data.customAccount is bool &&
+             data.tt99Note is string &&
+             data.tt99Note.size() <= 200 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccountingVoucher(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.voucherNo is string &&
+             data.voucherNo.size() >= 1 &&
+             data.voucherNo.size() <= 40 &&
+             data.voucherType is string &&
+             data.voucherType in ['PT', 'PC', 'BC', 'BN', 'BH', 'MH', 'PKT', 'KC'] &&
+             data.voucherDate is string &&
+             data.voucherDate.size() == 10 &&
+             data.voucherDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             (!('dueDate' in data) || (data.dueDate is string && (data.dueDate == '' || (data.dueDate.size() == 10 && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))))) &&
+             data.description is string &&
+             data.description.size() >= 1 &&
+             data.description.size() <= 300 &&
+             data.partnerName is string &&
+             data.partnerName.size() <= 120 &&
+             data.referenceNo is string &&
+             data.referenceNo.size() <= 60 &&
+             data.cashFlowCode is string &&
+             data.cashFlowCode.size() <= 10 &&
+             data.status is string &&
+             data.status in ['POSTED', 'DRAFT'] &&
+             data.totalAmount is int &&
+             data.totalAmount >= 0 &&
+             data.totalAmount <= 1000000000000000 &&
+             data.lines is list &&
+             data.lines.size() >= 1 &&
+             data.lines.size() <= 30 &&
+             data.lines[0] is map &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBusinessPartner(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.partnerCode is string &&
+             data.partnerCode.size() >= 1 &&
+             data.partnerCode.size() <= 24 &&
+             data.partnerCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 140 &&
+             data.partnerType is string &&
+             data.partnerType in ['CUSTOMER', 'SUPPLIER', 'BOTH', 'EMPLOYEE'] &&
+             data.taxCode is string &&
+             data.taxCode.size() <= 30 &&
+             data.phone is string &&
+             data.phone.size() <= 30 &&
+             data.address is string &&
+             data.address.size() <= 220 &&
+             data.defaultAccount is string &&
+             data.defaultAccount.size() >= 3 &&
+             data.defaultAccount.size() <= 12 &&
+             data.defaultAccount.matches('^[0-9A-Za-z]+$') &&
+             (!('openingReceivable' in data) || (data.openingReceivable is int && data.openingReceivable >= 0 && data.openingReceivable <= 1000000000000)) &&
+             (!('openingPayable' in data) || (data.openingPayable is int && data.openingPayable >= 0 && data.openingPayable <= 1000000000000)) &&
+             (!('paymentTermDays' in data) || (data.paymentTermDays is int && data.paymentTermDays >= 0 && data.paymentTermDays <= 365)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmployeeRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.employeeCode is string &&
+             data.employeeCode.size() >= 1 &&
+             data.employeeCode.size() <= 24 &&
+             data.employeeCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.fullName is string &&
+             data.fullName.size() >= 1 &&
+             data.fullName.size() <= 120 &&
+             data.position is string &&
+             data.position.size() <= 80 &&
+             data.department is string &&
+             data.department in ['PRODUCTION', 'FACTORY_OVERHEAD', 'SALES', 'ADMIN'] &&
+             data.expenseAccount is string &&
+             data.expenseAccount in ['622', '627', '641', '642'] &&
+             data.socialInsuranceNo is string &&
+             data.socialInsuranceNo.size() <= 30 &&
+             data.taxCode is string &&
+             data.taxCode.size() <= 30 &&
+             data.dependentsCount is int &&
+             data.dependentsCount >= 0 &&
+             data.dependentsCount <= 20 &&
+             data.baseSalary is int &&
+             data.baseSalary >= 0 &&
+             data.baseSalary <= 10000000000 &&
+             data.insuranceSalary is int &&
+             data.insuranceSalary >= 0 &&
+             data.insuranceSalary <= 10000000000 &&
+             data.allowance is int &&
+             data.allowance >= 0 &&
+             data.allowance <= 10000000000 &&
+             (!('overtimeHourlyRate' in data) || (data.overtimeHourlyRate is int && data.overtimeHourlyRate >= 0 && data.overtimeHourlyRate <= 100000000)) &&
+             data.participatesInsurance is bool &&
+             data.participatesUnionFee is bool &&
+             (!('insuranceContributionMode' in data) || (data.insuranceContributionMode is string && data.insuranceContributionMode in ['STATUTORY', 'EMPLOYER_FULL'])) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendanceRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.employeeId is string &&
+             isValidId(data.employeeId) &&
+             data.year is int &&
+             data.year >= 2020 &&
+             data.year <= 2100 &&
+             data.month is int &&
+             data.month >= 1 &&
+             data.month <= 12 &&
+             data.standardWorkDays is number &&
+             data.standardWorkDays >= 1 &&
+             data.standardWorkDays <= 31 &&
+             data.workedDays is number &&
+             data.workedDays >= 0 &&
+             data.workedDays <= 31 &&
+             data.paidLeaveDays is number &&
+             data.paidLeaveDays >= 0 &&
+             data.paidLeaveDays <= 31 &&
+             data.unpaidLeaveDays is number &&
+             data.unpaidLeaveDays >= 0 &&
+             data.unpaidLeaveDays <= 31 &&
+             data.overtimeHoursWeekday is number &&
+             data.overtimeHoursWeekday >= 0 &&
+             data.overtimeHoursWeekday <= 300 &&
+             data.overtimeHoursWeekend is number &&
+             data.overtimeHoursWeekend >= 0 &&
+             data.overtimeHoursWeekend <= 300 &&
+             data.overtimeHoursHoliday is number &&
+             data.overtimeHoursHoliday >= 0 &&
+             data.overtimeHoursHoliday <= 300 &&
+             (!('agreedOvertimeHourlyRate' in data) || (data.agreedOvertimeHourlyRate is int && data.agreedOvertimeHourlyRate >= 0 && data.agreedOvertimeHourlyRate <= 100000000)) &&
+             data.bonus is int &&
+             data.bonus >= 0 &&
+             data.bonus <= 10000000000 &&
+             data.advanceOrDeduction is int &&
+             data.advanceOrDeduction >= 0 &&
+             data.advanceOrDeduction <= 10000000000 &&
+             data.note is string &&
+             data.note.size() <= 200 &&
+             (!('dailyMarks' in data) || (data.dailyMarks is map && data.dailyMarks.size() <= 31)) &&
+             (!('dailyOvertimeHours' in data) || (data.dailyOvertimeHours is map && data.dailyOvertimeHours.size() <= 31)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProductItem(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.productCode is string &&
+             data.productCode.size() >= 1 &&
+             data.productCode.size() <= 32 &&
+             data.productCode.matches('^[a-zA-Z0-9_\\-\\.]+$') &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 160 &&
+             data.weightValue is number &&
+             data.weightValue >= 0 &&
+             data.weightValue <= 10000000 &&
+             data.weightUnit is string &&
+             data.weightUnit in ['KG', 'GRAM', 'TON'] &&
+             data.imageBase64 is string &&
+             data.imageBase64.size() <= 300000 &&
+             (!('imageDriveUrl' in data) || (data.imageDriveUrl is string && data.imageDriveUrl.size() <= 500 && (data.imageDriveUrl == '' || data.imageDriveUrl.matches('^https://(drive\\.google\\.com|docs\\.google\\.com|lh3\\.googleusercontent\\.com)/.*$')))) &&
+             (!('imageDriveFileId' in data) || (data.imageDriveFileId is string && data.imageDriveFileId.size() <= 128 && (data.imageDriveFileId == '' || data.imageDriveFileId.matches('^[a-zA-Z0-9_\\-]+$')))) &&
+             data.customerId is string &&
+             data.customerId.size() <= 128 &&
+             data.customerName is string &&
+             data.customerName.size() <= 140 &&
+             data.unitLabel is string &&
+             data.unitLabel.size() <= 30 &&
+             data.unitPrice is int &&
+             data.unitPrice >= 0 &&
+             data.unitPrice <= 1000000000000 &&
+             data.notes is string &&
+             data.notes.size() <= 400 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContractRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.contractNo is string &&
+             data.contractNo.size() >= 1 &&
+             data.contractNo.size() <= 40 &&
+             data.contractNo.matches('^[a-zA-Z0-9_\\-\\./]+$') &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 180 &&
+             data.contractCategory is string &&
+             data.contractCategory in ['SALES_PURCHASE', 'LABOR'] &&
+             data.salesDirection is string &&
+             (
+               (data.contractCategory == 'LABOR' && data.salesDirection == 'NONE') ||
+               (data.contractCategory == 'SALES_PURCHASE' && data.salesDirection in ['SALES', 'PURCHASE'])
+             ) &&
+             data.termType is string &&
+             data.termType in ['FIXED_TERM', 'INDEFINITE'] &&
+             data.partyId is string &&
+             data.partyId.size() <= 128 &&
+             data.partyName is string &&
+             data.partyName.size() >= 1 &&
+             data.partyName.size() <= 140 &&
+             data.partyPhone is string &&
+             data.partyPhone.size() <= 30 &&
+             data.startDate is string &&
+             data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.endDate is string &&
+             (
+               (data.termType == 'INDEFINITE' && data.endDate == '') ||
+               (data.termType == 'FIXED_TERM' &&
+                data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+                data.endDate >= data.startDate)
+             ) &&
+             data.contractValue is int &&
+             data.contractValue >= 0 &&
+             data.contractValue <= 1000000000000000 &&
+             data.reminderDaysBefore is int &&
+             data.reminderDaysBefore >= 0 &&
+             data.reminderDaysBefore <= 365 &&
+             data.status is string &&
+             data.status in ['ACTIVE', 'RENEWED', 'LIQUIDATED', 'TERMINATED'] &&
+             data.notes is string &&
+             data.notes.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWarehouseOrder(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.orderNo is string &&
+             data.orderNo.size() >= 1 &&
+             data.orderNo.size() <= 40 &&
+             data.orderNo.matches('^[a-zA-Z0-9_\\-\\./]+$') &&
+             data.customerId is string &&
+             data.customerId.size() <= 128 &&
+             data.customerName is string &&
+             data.customerName.size() >= 1 &&
+             data.customerName.size() <= 140 &&
+             data.customerAddress is string &&
+             data.customerAddress.size() <= 240 &&
+             data.customerTaxCode is string &&
+             data.customerTaxCode.size() <= 30 &&
+             data.orderDate is string &&
+             data.orderDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.expectedDeliveryDate is string &&
+             (data.expectedDeliveryDate == '' || data.expectedDeliveryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+             data.status is string &&
+             data.status in ['OPEN', 'COMPLETED', 'CANCELLED'] &&
+             data.notes is string &&
+             data.notes.size() <= 500 &&
+             data.lines is list &&
+             data.lines.size() >= 1 &&
+             data.lines.size() <= 50 &&
+             data.lines[0] is map &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWarehouseIssueSlip(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidId(data.userId) &&
+             data.slipNo is string &&
+             data.slipNo.size() >= 1 &&
+             data.slipNo.size() <= 40 &&
+             data.slipNo.matches('^[a-zA-Z0-9_\\-\\./]+$') &&
+             data.issueDate is string &&
+             data.issueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.orderId is string &&
+             data.orderId.size() >= 1 &&
+             data.orderId.size() <= 128 &&
+             data.orderNo is string &&
+             data.orderNo.size() >= 1 &&
+             data.orderNo.size() <= 40 &&
+             data.customerId is string &&
+             data.customerId.size() <= 128 &&
+             data.customerName is string &&
+             data.customerName.size() >= 1 &&
+             data.customerName.size() <= 140 &&
+             data.customerAddress is string &&
+             data.customerAddress.size() <= 240 &&
+             data.receiverName is string &&
+             data.receiverName.size() >= 1 &&
+             data.receiverName.size() <= 120 &&
+             data.reason is string &&
+             data.reason.size() >= 1 &&
+             data.reason.size() <= 240 &&
+             data.warehouseName is string &&
+             data.warehouseName.size() >= 1 &&
+             data.warehouseName.size() <= 120 &&
+             data.warehouseAddress is string &&
+             data.warehouseAddress.size() <= 240 &&
+             data.debitAccount is string &&
+             data.debitAccount.size() >= 1 &&
+             data.debitAccount.size() <= 16 &&
+             data.debitAccount.matches('^[0-9A-Za-z]+$') &&
+             data.creditAccount is string &&
+             data.creditAccount.size() >= 1 &&
+             data.creditAccount.size() <= 16 &&
+             data.creditAccount.matches('^[0-9A-Za-z]+$') &&
+             data.attachedDocs is string &&
+             data.attachedDocs.size() <= 180 &&
+             data.totalAmount is int &&
+             data.totalAmount >= 0 &&
+             data.totalAmount <= 1000000000000000 &&
+             data.lines is list &&
+             data.lines.size() >= 1 &&
+             data.lines.size() <= 50 &&
+             data.lines[0] is map &&
+             data.notes is string &&
+             data.notes.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceLink(data) {
+      return data.ownerId is string &&
+             isValidId(data.ownerId) &&
+             isValidEmailFormat(data.ownerEmail) &&
+             data.companyName is string &&
+             data.companyName.size() >= 1 &&
+             data.companyName.size() <= 120 &&
+             isValidEmailFormat(data.memberEmail) &&
+             data.memberEmail != data.ownerEmail &&
+             data.memberUid is string &&
+             (data.memberUid == '' || isValidId(data.memberUid)) &&
+             data.memberDisplayName is string &&
+             data.memberDisplayName.size() <= 120 &&
+             data.role is string &&
+             data.role in ['CHIEF_ACCOUNTANT', 'ACCOUNTANT', 'VIEWER', 'CUSTOM'] &&
+             (!('permissions' in data) || isValidPermissionsMap(data.permissions)) &&
+             data.status is string &&
+             data.status in ['PENDING', 'ACTIVE', 'REVOKED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceMember(data, ownerId, memberId) {
+      return data.ownerId is string &&
+             data.ownerId == ownerId &&
+             isValidId(data.ownerId) &&
+             data.memberUid is string &&
+             data.memberUid == memberId &&
+             isValidId(data.memberUid) &&
+             data.memberUid != ownerId &&
+             isValidEmailFormat(data.memberEmail) &&
+             data.linkId is string &&
+             isValidId(data.linkId) &&
+             data.role is string &&
+             data.role in ['CHIEF_ACCOUNTANT', 'ACCOUNTANT', 'VIEWER', 'CUSTOM'] &&
+             (!('permissions' in data) || isValidPermissionsMap(data.permissions)) &&
+             data.status is string &&
+             data.status in ['ACTIVE', 'REVOKED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. Collection Rules
+    match /workspaceLinks/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId) && (
+        (resource == null && linkId.matches('^lnk_' + request.auth.uid + '_[a-f0-9]+$')) ||
+        (resource != null && existing().ownerId == request.auth.uid) ||
+        (resource != null && isVerifiedEmail() && existing().memberEmail == authEmailLower())
+      );
+
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        (isVerifiedEmail() && existing().memberEmail == authEmailLower())
+      );
+
+      // Only the workspace owner can create a Gmail link invitation
+      allow create: if isSignedIn() &&
+                       isValidId(linkId) &&
+                       isValidWorkspaceLink(incoming()) &&
+                       isValidPermissionsMap(incoming().permissions) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().memberUid == '' &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerEmail', 'companyName', 'memberEmail',
+                         'memberUid', 'memberDisplayName', 'role', 'permissions', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerEmail', 'companyName', 'memberEmail',
+                         'memberUid', 'memberDisplayName', 'role', 'permissions', 'status',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      // Action-Based Updates:
+      // 1) Owner updates role, permissions, status, companyName, or display note
+      // 2) Verified Gmail invitee accepts PENDING -> ACTIVE (cannot alter role or permissions!)
+      // 3) Verified Gmail invitee declines/leaves -> REVOKED (cannot alter role or permissions!)
+      allow update: if isSignedIn() &&
+                       isValidId(linkId) &&
+                       isValidWorkspaceLink(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().ownerEmail == existing().ownerEmail &&
+                       incoming().memberEmail == existing().memberEmail &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Owner manages role / custom permissions / revocation / label
+                         (existing().ownerId == request.auth.uid &&
+                          incoming().memberUid == existing().memberUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'companyName', 'memberDisplayName', 'role', 'permissions', 'status', 'updatedAt'
+                          ])) ||
+                         // Action 2: Verified Gmail invitee accepts PENDING link
+                         (isVerifiedEmail() &&
+                          existing().memberEmail == authEmailLower() &&
+                          existing().status == 'PENDING' &&
+                          incoming().status == 'ACTIVE' &&
+                          incoming().memberUid == request.auth.uid &&
+                          incoming().role == existing().role &&
+                          incoming().companyName == existing().companyName &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'memberUid', 'memberDisplayName', 'status', 'updatedAt'
+                          ])) ||
+                         // Action 3: Verified Gmail invitee declines or leaves
+                         (isVerifiedEmail() &&
+                          existing().memberEmail == authEmailLower() &&
+                          existing().status in ['PENDING', 'ACTIVE'] &&
+                          incoming().status == 'REVOKED' &&
+                          incoming().role == existing().role &&
+                          incoming().companyName == existing().companyName &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'updatedAt'
+                          ]))
+                       );
+
+      // Only the workspace owner can delete a link record
+      allow delete: if isSignedIn() && isValidId(linkId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && canReadWorkspace(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidCompanyProfile(incoming(), userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'companyName', 'taxCode', 'address',
+                         'fiscalYear', 'accountingCurrency', 'corporateTaxRate',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'companyName', 'taxCode', 'address',
+                         'fiscalYear', 'accountingCurrency', 'corporateTaxRate',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidCompanyProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'companyName', 'taxCode', 'address',
+                         'fiscalYear', 'accountingCurrency', 'corporateTaxRate',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Authoritative UID-Keyed Members Subcollection
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(memberId) && (isOwner(userId) || request.auth.uid == memberId);
+        allow list: if isOwner(userId);
+
+        // Created atomically when a verified Gmail invitee accepts a valid workspaceLink (no self-permission escalation!)
+        allow create: if isSignedIn() &&
+                         isValidId(memberId) &&
+                         isValidWorkspaceMember(incoming(), userId, memberId) &&
+                         isValidPermissionsMap(incoming().permissions) &&
+                         request.auth.uid == memberId &&
+                         isVerifiedEmail() &&
+                         incoming().memberEmail == authEmailLower() &&
+                         incoming().status == 'ACTIVE' &&
+                         incoming().keys().hasAll([
+                           'ownerId', 'memberUid', 'memberEmail', 'linkId',
+                           'role', 'permissions', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerId', 'memberUid', 'memberEmail', 'linkId',
+                           'role', 'permissions', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         existsAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)) &&
+                         getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.ownerId == userId &&
+                         getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.memberEmail == authEmailLower() &&
+                         getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.memberUid == request.auth.uid &&
+                         getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.role == incoming().role &&
+                         getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.status == 'ACTIVE' && (
+                           ('permissions' in getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data &&
+                            getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data.permissions == incoming().permissions) ||
+                           (!('permissions' in getAfter(/databases/$(database)/documents/workspaceLinks/$(incoming().linkId)).data) &&
+                            matchesLegacyRoleDefaults(incoming().role, incoming().permissions))
+                         );
+
+        // Only the workspace owner can modify a member's role, custom permissions, or status
+        allow update: if isOwner(userId) &&
+                         isValidId(memberId) &&
+                         isValidWorkspaceMember(incoming(), userId, memberId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().memberUid == existing().memberUid &&
+                         incoming().memberEmail == existing().memberEmail &&
+                         incoming().linkId == existing().linkId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'role', 'permissions', 'status', 'updatedAt'
+                         ]);
+
+        // Owner can revoke/delete any member; member can voluntarily remove themselves
+        allow delete: if isSignedIn() && isValidId(memberId) && (isOwner(userId) || request.auth.uid == memberId);
+      }
+
+      // Chart of Accounts Subcollection (Circular 99/2025/TT-BTC)
+      match /accounts/{accountId} {
+        allow get: if isValidId(accountId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(accountId) &&
+                         isValidLedgerAccount(incoming(), userId) &&
+                         canManageAccounts(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'code', 'name', 'parentCode', 'accountClass',
+                           'nature', 'openingDebit', 'openingCredit',
+                           'customAccount', 'tt99Note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'code', 'name', 'parentCode', 'accountClass',
+                           'nature', 'openingDebit', 'openingCredit',
+                           'customAccount', 'tt99Note', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(accountId) &&
+                         isValidLedgerAccount(incoming(), userId) &&
+                         canManageAccounts(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().code == existing().code &&
+                         incoming().accountClass == existing().accountClass &&
+                         incoming().customAccount == existing().customAccount &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'parentCode', 'nature',
+                           'openingDebit', 'openingCredit', 'tt99Note', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(accountId) && isOwner(userId);
+      }
+
+      // Daily Accounting Vouchers Subcollection
+      match /vouchers/{voucherId} {
+        allow get: if isValidId(voucherId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(voucherId) &&
+                         isValidAccountingVoucher(incoming(), userId) &&
+                         canWriteVoucher(userId, incoming().voucherType) &&
+                         incoming().keys().hasAll([
+                           'userId', 'voucherNo', 'voucherType', 'voucherDate',
+                           'description', 'partnerName', 'referenceNo', 'cashFlowCode',
+                           'status', 'totalAmount', 'lines', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'voucherNo', 'voucherType', 'voucherDate', 'dueDate',
+                           'description', 'partnerName', 'referenceNo', 'cashFlowCode',
+                           'status', 'totalAmount', 'lines', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(voucherId) &&
+                         isValidAccountingVoucher(incoming(), userId) &&
+                         canWriteVoucher(userId, existing().voucherType) &&
+                         canWriteVoucher(userId, incoming().voucherType) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'voucherNo', 'voucherType', 'voucherDate', 'dueDate',
+                           'description', 'partnerName', 'referenceNo', 'cashFlowCode',
+                           'status', 'totalAmount', 'lines', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(voucherId) && canDeleteVoucher(userId);
+      }
+
+      // Customer, Supplier & Employee Directory Subcollection
+      match /partners/{partnerId} {
+        allow get: if isValidId(partnerId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(partnerId) &&
+                         isValidBusinessPartner(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'partnerCode', 'name', 'partnerType',
+                           'taxCode', 'phone', 'address', 'defaultAccount',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'partnerCode', 'name', 'partnerType',
+                           'taxCode', 'phone', 'address', 'defaultAccount',
+                           'openingReceivable', 'openingPayable', 'paymentTermDays',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(partnerId) &&
+                         isValidBusinessPartner(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'partnerCode', 'name', 'partnerType',
+                           'taxCode', 'phone', 'address', 'defaultAccount',
+                           'openingReceivable', 'openingPayable', 'paymentTermDays',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(partnerId) && canDeletePartner(userId);
+      }
+
+      // Employees & Social Insurance (BHXH/BHYT/BHTN/KPCĐ) Subcollection
+      match /employees/{employeeId} {
+        allow get: if isValidId(employeeId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(employeeId) &&
+                         isValidEmployeeRecord(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'employeeCode', 'fullName', 'position', 'department',
+                           'expenseAccount', 'socialInsuranceNo', 'taxCode', 'dependentsCount',
+                           'baseSalary', 'insuranceSalary', 'allowance',
+                           'participatesInsurance', 'participatesUnionFee', 'active',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'employeeCode', 'fullName', 'position', 'department',
+                           'expenseAccount', 'socialInsuranceNo', 'taxCode', 'dependentsCount',
+                           'baseSalary', 'insuranceSalary', 'allowance', 'overtimeHourlyRate',
+                           'participatesInsurance', 'participatesUnionFee', 'insuranceContributionMode', 'active',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(employeeId) &&
+                         isValidEmployeeRecord(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'employeeCode', 'fullName', 'position', 'department',
+                           'expenseAccount', 'socialInsuranceNo', 'taxCode', 'dependentsCount',
+                           'baseSalary', 'insuranceSalary', 'allowance', 'overtimeHourlyRate',
+                           'participatesInsurance', 'participatesUnionFee', 'insuranceContributionMode', 'active',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(employeeId) && canDeletePartner(userId);
+      }
+
+      // Monthly Timekeeping & Attendance Subcollection
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(attendanceId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(attendanceId) &&
+                         isValidAttendanceRecord(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().keys().hasAll([
+                           'userId', 'employeeId', 'year', 'month', 'standardWorkDays',
+                           'workedDays', 'paidLeaveDays', 'unpaidLeaveDays',
+                           'overtimeHoursWeekday', 'overtimeHoursWeekend', 'overtimeHoursHoliday',
+                           'bonus', 'advanceOrDeduction', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'employeeId', 'year', 'month', 'standardWorkDays',
+                           'workedDays', 'paidLeaveDays', 'unpaidLeaveDays',
+                           'overtimeHoursWeekday', 'overtimeHoursWeekend', 'overtimeHoursHoliday',
+                           'agreedOvertimeHourlyRate',
+                           'bonus', 'advanceOrDeduction', 'note',
+                           'dailyMarks', 'dailyOvertimeHours',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(attendanceId) &&
+                         isValidAttendanceRecord(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().userId == existing().userId &&
+                         incoming().employeeId == existing().employeeId &&
+                         incoming().year == existing().year &&
+                         incoming().month == existing().month &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'standardWorkDays', 'workedDays', 'paidLeaveDays', 'unpaidLeaveDays',
+                           'overtimeHoursWeekday', 'overtimeHoursWeekend', 'overtimeHoursHoliday',
+                           'agreedOvertimeHourlyRate',
+                           'bonus', 'advanceOrDeduction', 'note',
+                           'dailyMarks', 'dailyOvertimeHours',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(attendanceId) && canDeleteVoucher(userId);
+      }
+
+      // Product Catalog Subcollection (Name, Weight, Image, Customer)
+      match /products/{productId} {
+        allow get: if isValidId(productId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(productId) &&
+                         isValidProductItem(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'productCode', 'name', 'weightValue', 'weightUnit',
+                           'imageBase64', 'customerId', 'customerName',
+                           'unitLabel', 'unitPrice', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'productCode', 'name', 'weightValue', 'weightUnit',
+                           'imageBase64', 'imageDriveUrl', 'imageDriveFileId',
+                           'customerId', 'customerName',
+                           'unitLabel', 'unitPrice', 'notes', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(productId) &&
+                         isValidProductItem(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'productCode', 'name', 'weightValue', 'weightUnit',
+                           'imageBase64', 'imageDriveUrl', 'imageDriveFileId',
+                           'customerId', 'customerName',
+                           'unitLabel', 'unitPrice', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(productId) && canDeletePartner(userId);
+      }
+
+      // Commercial Sales/Purchase & Labor Contracts Subcollection
+      match /contracts/{contractId} {
+        allow get: if isValidId(contractId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(contractId) &&
+                         isValidContractRecord(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'contractNo', 'title', 'contractCategory',
+                           'salesDirection', 'termType', 'partyId', 'partyName',
+                           'partyPhone', 'startDate', 'endDate', 'contractValue',
+                           'reminderDaysBefore', 'status', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'contractNo', 'title', 'contractCategory',
+                           'salesDirection', 'termType', 'partyId', 'partyName',
+                           'partyPhone', 'startDate', 'endDate', 'contractValue',
+                           'reminderDaysBefore', 'status', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(contractId) &&
+                         isValidContractRecord(incoming(), userId) &&
+                         canWritePartner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'contractNo', 'title', 'contractCategory',
+                           'salesDirection', 'termType', 'partyId', 'partyName',
+                           'partyPhone', 'startDate', 'endDate', 'contractValue',
+                           'reminderDaysBefore', 'status', 'notes',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(contractId) && canDeletePartner(userId);
+      }
+
+      // Customer-Specific Warehouse Dispatch Orders Subcollection
+      match /warehouseOrders/{orderId} {
+        allow get: if isValidId(orderId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(orderId) &&
+                         isValidWarehouseOrder(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().keys().hasAll([
+                           'userId', 'orderNo', 'customerId', 'customerName',
+                           'customerAddress', 'customerTaxCode', 'orderDate',
+                           'expectedDeliveryDate', 'status', 'notes', 'lines',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'orderNo', 'customerId', 'customerName',
+                           'customerAddress', 'customerTaxCode', 'orderDate',
+                           'expectedDeliveryDate', 'status', 'notes', 'lines',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(orderId) &&
+                         isValidWarehouseOrder(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'orderNo', 'customerId', 'customerName',
+                           'customerAddress', 'customerTaxCode', 'orderDate',
+                           'expectedDeliveryDate', 'status', 'notes', 'lines',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(orderId) && canDeleteVoucher(userId);
+      }
+
+      // Circular 99/2025/TT-BTC Goods Issue Slips (Phiếu xuất kho - Mẫu 02-VT) Subcollection
+      match /warehouseIssues/{issueId} {
+        allow get: if isValidId(issueId) && canReadWorkspace(userId);
+        allow list: if canReadWorkspace(userId);
+
+        allow create: if isValidId(issueId) &&
+                         isValidWarehouseIssueSlip(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().keys().hasAll([
+                           'userId', 'slipNo', 'issueDate', 'orderId', 'orderNo',
+                           'customerId', 'customerName', 'customerAddress',
+                           'receiverName', 'reason', 'warehouseName', 'warehouseAddress',
+                           'debitAccount', 'creditAccount', 'attachedDocs', 'totalAmount',
+                           'lines', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'slipNo', 'issueDate', 'orderId', 'orderNo',
+                           'customerId', 'customerName', 'customerAddress',
+                           'receiverName', 'reason', 'warehouseName', 'warehouseAddress',
+                           'debitAccount', 'creditAccount', 'attachedDocs', 'totalAmount',
+                           'lines', 'notes', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isValidId(issueId) &&
+                         isValidWarehouseIssueSlip(incoming(), userId) &&
+                         canWriteVoucher(userId, 'PKT') &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'slipNo', 'issueDate', 'orderId', 'orderNo',
+                           'customerId', 'customerName', 'customerAddress',
+                           'receiverName', 'reason', 'warehouseName', 'warehouseAddress',
+                           'debitAccount', 'creditAccount', 'attachedDocs', 'totalAmount',
+                           'lines', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(issueId) && canDeleteVoucher(userId);
+      }
+    }
+  }
+}

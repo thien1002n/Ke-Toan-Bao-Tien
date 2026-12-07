@@ -1,0 +1,683 @@
+{
+  "entities": {
+    "CompanyProfile": {
+      "title": "CompanyProfile",
+      "description": "Enterprise profile and fiscal year accounting configuration under Circular 99/2025/TT-BTC.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the workspace owner."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Official enterprise name displayed on B01-DN, B02-DN, B03-DN reports."
+        },
+        "taxCode": {
+          "type": "string",
+          "description": "Enterprise Tax Identification Number (MST)."
+        },
+        "address": {
+          "type": "string",
+          "description": "Registered enterprise address."
+        },
+        "fiscalYear": {
+          "type": "integer",
+          "description": "Active fiscal accounting year (e.g. 2026)."
+        },
+        "accountingCurrency": {
+          "type": "string",
+          "enum": ["VND", "USD"],
+          "description": "Primary accounting currency unit."
+        },
+        "corporateTaxRate": {
+          "type": "number",
+          "description": "Corporate Income Tax (TNDN) rate percentage (default 20.0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on mutation."
+        }
+      },
+      "required": [
+        "userId",
+        "companyName",
+        "taxCode",
+        "address",
+        "fiscalYear",
+        "accountingCurrency",
+        "corporateTaxRate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerAccount": {
+      "title": "LedgerAccount",
+      "description": "Chart of Accounts item conforming to Circular 99/2025/TT-BTC with opening balances and enterprise custom sub-accounts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Workspace owner Firebase UID."
+        },
+        "code": {
+          "type": "string",
+          "description": "Account code (e.g., 111, 112, 215, 82112)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Official Vietnamese account name per Circular 99."
+        },
+        "parentCode": {
+          "type": "string",
+          "description": "Parent account code or empty string for level-1 accounts."
+        },
+        "accountClass": {
+          "type": "integer",
+          "description": "Account class 1 to 9."
+        },
+        "nature": {
+          "type": "string",
+          "enum": ["DEBIT", "CREDIT", "BOTH"],
+          "description": "Normal balance nature of the account."
+        },
+        "openingDebit": {
+          "type": "integer",
+          "description": "Opening debit balance in VND."
+        },
+        "openingCredit": {
+          "type": "integer",
+          "description": "Opening credit balance in VND."
+        },
+        "customAccount": {
+          "type": "boolean",
+          "description": "True if added by the enterprise under Circular 99 account autonomy."
+        },
+        "tt99Note": {
+          "type": "string",
+          "description": "Circular 99/2025/TT-BTC change annotation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "code",
+        "name",
+        "parentCode",
+        "accountClass",
+        "nature",
+        "openingDebit",
+        "openingCredit",
+        "customAccount",
+        "tt99Note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountingVoucher": {
+      "title": "AccountingVoucher",
+      "description": "Daily double-entry accounting voucher containing balanced Debit/Credit lines used to automatically compute Trial Balance, General Ledger, B01-DN, B02-DN, and B03-DN.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Workspace owner Firebase UID."
+        },
+        "voucherNo": {
+          "type": "string",
+          "description": "Voucher document number (e.g. PT-2026-001)."
+        },
+        "voucherType": {
+          "type": "string",
+          "enum": ["PT", "PC", "BC", "BN", "BH", "MH", "PKT", "KC"],
+          "description": "Voucher type code (PT, PC, BC, BN, BH, MH, PKT, KC)."
+        },
+        "voucherDate": {
+          "type": "string",
+          "description": "Accounting posting date in YYYY-MM-DD format."
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Optional payment due date in YYYY-MM-DD format (or empty string) for AR/AP overdue tracking."
+        },
+        "description": {
+          "type": "string",
+          "description": "Accounting description (Diễn giải)."
+        },
+        "partnerName": {
+          "type": "string",
+          "description": "Customer, vendor, employee, or counterparty name."
+        },
+        "referenceNo": {
+          "type": "string",
+          "description": "Source invoice or contract reference number."
+        },
+        "cashFlowCode": {
+          "type": "string",
+          "description": "Optional B03-DN direct cash flow item code override."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["POSTED", "DRAFT"],
+          "description": "Posting status (POSTED entries feed financial statements)."
+        },
+        "totalAmount": {
+          "type": "integer",
+          "description": "Total balanced voucher amount in VND."
+        },
+        "lines": {
+          "type": "array",
+          "description": "Bounded array (1..30) of double-entry journal lines {debitAccount, creditAccount, amount, lineNote}."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "voucherNo",
+        "voucherType",
+        "voucherDate",
+        "description",
+        "partnerName",
+        "referenceNo",
+        "cashFlowCode",
+        "status",
+        "totalAmount",
+        "lines",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BusinessPartner": {
+      "title": "BusinessPartner",
+      "description": "Customer, supplier, or employee counterparty record for Circular 99 AR/AP tracking (TK 131, TK 331, TK 334).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Workspace owner Firebase UID."
+        },
+        "partnerCode": {
+          "type": "string",
+          "description": "Short unique counterparty code (e.g., KH001, NCC001)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Official customer or supplier name."
+        },
+        "partnerType": {
+          "type": "string",
+          "enum": ["CUSTOMER", "SUPPLIER", "BOTH", "EMPLOYEE"],
+          "description": "Counterparty classification."
+        },
+        "taxCode": {
+          "type": "string",
+          "description": "Tax identification number (MST)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number."
+        },
+        "address": {
+          "type": "string",
+          "description": "Business address."
+        },
+        "defaultAccount": {
+          "type": "string",
+          "description": "Default ledger account code for auto-posting (e.g., 131, 331, 334)."
+        },
+        "openingReceivable": {
+          "type": "integer",
+          "description": "Optional opening Accounts Receivable (TK 131) balance in VND."
+        },
+        "openingPayable": {
+          "type": "integer",
+          "description": "Optional opening Accounts Payable (TK 331) balance in VND."
+        },
+        "paymentTermDays": {
+          "type": "integer",
+          "description": "Optional default payment term in days (0..365, default 30) used to compute AR/AP payment due dates."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "partnerCode",
+        "name",
+        "partnerType",
+        "taxCode",
+        "phone",
+        "address",
+        "defaultAccount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceLink": {
+      "title": "WorkspaceLink",
+      "description": "Gmail-based user invitation and active link record connecting an owner's accounting workspace with a collaborator Gmail address and restricted role.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase UID of the workspace owner."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Lowercase Gmail address of the workspace owner."
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Display name of the shared enterprise workspace."
+        },
+        "memberEmail": {
+          "type": "string",
+          "description": "Lowercase Gmail address of the invited/linked user."
+        },
+        "memberUid": {
+          "type": "string",
+          "description": "Firebase UID of the linked user (empty string while PENDING, populated upon acceptance)."
+        },
+        "memberDisplayName": {
+          "type": "string",
+          "description": "Display name or note for the linked collaborator."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["CHIEF_ACCOUNTANT", "ACCOUNTANT", "VIEWER", "CUSTOM"],
+          "description": "Preset or custom role label granted to the linked Gmail user."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular customizable boolean permissions map (canWriteVouchers, canDeleteVouchers, canClosePeriod, canManageAccounts, canWritePartners, canDeletePartners, canExportReports)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACTIVE", "REVOKED"],
+          "description": "Lifecycle status of the Gmail workspace link."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "companyName",
+        "memberEmail",
+        "memberUid",
+        "memberDisplayName",
+        "role",
+        "permissions",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authoritative per-UID membership document inside an owner's workspace used by Firestore security rules to enforce custom granular permissions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase UID of the workspace owner."
+        },
+        "memberUid": {
+          "type": "string",
+          "description": "Firebase UID of the linked collaborator."
+        },
+        "memberEmail": {
+          "type": "string",
+          "description": "Verified lowercase Gmail address of the collaborator."
+        },
+        "linkId": {
+          "type": "string",
+          "description": "Document ID in /workspaceLinks backing this membership."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["CHIEF_ACCOUNTANT", "ACCOUNTANT", "VIEWER", "CUSTOM"],
+          "description": "Active preset or custom role label."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Authoritative granular boolean permission flags enforced server-side."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "REVOKED"],
+          "description": "Membership status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerId",
+        "memberUid",
+        "memberEmail",
+        "linkId",
+        "role",
+        "permissions",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmployeeRecord": {
+      "title": "EmployeeRecord",
+      "description": "Employee payroll and Vietnam social insurance (BHXH/BHYT/BHTN/KPCĐ) profile linked to Circular 99 cost accounts (622, 627, 641, 642).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "position": { "type": "string" },
+        "department": { "type": "string", "enum": ["PRODUCTION", "FACTORY_OVERHEAD", "SALES", "ADMIN"] },
+        "expenseAccount": { "type": "string", "enum": ["622", "627", "641", "642"] },
+        "socialInsuranceNo": { "type": "string" },
+        "taxCode": { "type": "string" },
+        "dependentsCount": { "type": "integer" },
+        "baseSalary": { "type": "integer" },
+        "insuranceSalary": { "type": "integer" },
+        "allowance": { "type": "integer" },
+        "overtimeHourlyRate": { "type": "integer" },
+        "participatesInsurance": { "type": "boolean" },
+        "participatesUnionFee": { "type": "boolean" },
+        "insuranceContributionMode": { "type": "string", "enum": ["STATUTORY", "EMPLOYER_FULL"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "employeeCode", "fullName", "position", "department", "expenseAccount",
+        "socialInsuranceNo", "taxCode", "dependentsCount", "baseSalary", "insuranceSalary",
+        "allowance", "participatesInsurance", "participatesUnionFee", "active",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Monthly employee timekeeping, overtime, bonus, and advance record used to compute payroll, BHXH, and PIT.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "year": { "type": "integer" },
+        "month": { "type": "integer" },
+        "standardWorkDays": { "type": "number" },
+        "workedDays": { "type": "number" },
+        "paidLeaveDays": { "type": "number" },
+        "unpaidLeaveDays": { "type": "number" },
+        "overtimeHoursWeekday": { "type": "number" },
+        "overtimeHoursWeekend": { "type": "number" },
+        "overtimeHoursHoliday": { "type": "number" },
+        "agreedOvertimeHourlyRate": { "type": "integer" },
+        "bonus": { "type": "integer" },
+        "advanceOrDeduction": { "type": "integer" },
+        "note": { "type": "string" },
+        "dailyMarks": {
+          "type": "object",
+          "description": "Optional per-day attendance symbol map keyed by day-of-month ('1'..'31') with values in ['X', 'HALF', 'P', 'L', 'CT', 'KL', 'OFF']."
+        },
+        "dailyOvertimeHours": {
+          "type": "object",
+          "description": "Optional per-day overtime hours map keyed by day-of-month ('1'..'31') with numeric hours 0..16."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "employeeId", "year", "month", "standardWorkDays", "workedDays",
+        "paidLeaveDays", "unpaidLeaveDays", "overtimeHoursWeekday", "overtimeHoursWeekend",
+        "overtimeHoursHoliday", "bonus", "advanceOrDeduction", "note",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProductItem": {
+      "title": "ProductItem",
+      "description": "Manufactured or traded product record with product name, weight, thumbnail image, and linked customer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productCode": { "type": "string" },
+        "name": { "type": "string" },
+        "weightValue": { "type": "number" },
+        "weightUnit": { "type": "string", "enum": ["KG", "GRAM", "TON"] },
+        "imageBase64": { "type": "string", "description": "Legacy compressed JPEG base64 thumbnail string (<= 300KB)." },
+        "imageDriveUrl": { "type": "string", "description": "Canonical HTTPS Google Drive link storing the product image." },
+        "imageDriveFileId": { "type": "string", "description": "Google Drive file ID extracted from imageDriveUrl." },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "unitLabel": { "type": "string" },
+        "unitPrice": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "productCode", "name", "weightValue", "weightUnit",
+        "imageBase64", "customerId", "customerName", "unitLabel", "unitPrice", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ContractRecord": {
+      "title": "ContractRecord",
+      "description": "Sales/purchase commercial contract or labor contract (fixed-term or indefinite-term) with expiry reminder configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "contractNo": { "type": "string" },
+        "title": { "type": "string" },
+        "contractCategory": { "type": "string", "enum": ["SALES_PURCHASE", "LABOR"] },
+        "salesDirection": { "type": "string", "enum": ["NONE", "SALES", "PURCHASE"] },
+        "termType": { "type": "string", "enum": ["FIXED_TERM", "INDEFINITE"] },
+        "partyId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "partyPhone": { "type": "string" },
+        "startDate": { "type": "string", "description": "ISO date YYYY-MM-DD when the contract takes effect." },
+        "endDate": { "type": "string", "description": "ISO date YYYY-MM-DD for FIXED_TERM contracts, or empty string for INDEFINITE contracts." },
+        "contractValue": { "type": "integer" },
+        "reminderDaysBefore": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "RENEWED", "LIQUIDATED", "TERMINATED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "contractNo", "title", "contractCategory", "salesDirection", "termType",
+        "partyId", "partyName", "partyPhone", "startDate", "endDate",
+        "contractValue", "reminderDaysBefore", "status", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WarehouseOrder": {
+      "title": "WarehouseOrder",
+      "description": "Customer-specific warehouse sales/dispatch order tracking ordered quantities per item for subsequent goods issue slips and remaining-to-dispatch reporting.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNo": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAddress": { "type": "string" },
+        "customerTaxCode": { "type": "string" },
+        "orderDate": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "expectedDeliveryDate": { "type": "string", "description": "ISO date YYYY-MM-DD or empty" },
+        "status": { "type": "string", "enum": ["OPEN", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string" },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lineId": { "type": "string" },
+              "productId": { "type": "string" },
+              "productCode": { "type": "string" },
+              "productName": { "type": "string" },
+              "unitLabel": { "type": "string" },
+              "orderedQty": { "type": "number" },
+              "unitPrice": { "type": "integer" },
+              "lineNote": { "type": "string" }
+            },
+            "required": ["lineId", "productCode", "productName", "unitLabel", "orderedQty", "unitPrice"]
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "orderNo", "customerId", "customerName", "customerAddress", "customerTaxCode",
+        "orderDate", "expectedDeliveryDate", "status", "notes", "lines",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WarehouseIssueSlip": {
+      "title": "WarehouseIssueSlip",
+      "description": "Circular 99/2025/TT-BTC Form 02-VT Goods Issue Slip (Phiếu xuất kho) linked to a customer warehouse order.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "slipNo": { "type": "string" },
+        "issueDate": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "orderId": { "type": "string" },
+        "orderNo": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAddress": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "reason": { "type": "string" },
+        "warehouseName": { "type": "string" },
+        "warehouseAddress": { "type": "string" },
+        "debitAccount": { "type": "string" },
+        "creditAccount": { "type": "string" },
+        "attachedDocs": { "type": "string" },
+        "totalAmount": { "type": "integer" },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "orderLineId": { "type": "string" },
+              "productCode": { "type": "string" },
+              "productName": { "type": "string" },
+              "unitLabel": { "type": "string" },
+              "requestedQty": { "type": "number" },
+              "actualQty": { "type": "number" },
+              "unitPrice": { "type": "integer" },
+              "amount": { "type": "integer" }
+            },
+            "required": ["orderLineId", "productCode", "productName", "unitLabel", "requestedQty", "actualQty", "unitPrice", "amount"]
+          }
+        },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "slipNo", "issueDate", "orderId", "orderNo",
+        "customerId", "customerName", "customerAddress",
+        "receiverName", "reason", "warehouseName", "warehouseAddress",
+        "debitAccount", "creditAccount", "attachedDocs", "totalAmount",
+        "lines", "notes", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CompanyProfile" },
+      "description": "Enterprise accounting profile and fiscal configuration owned by {userId}."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/LedgerAccount" },
+      "description": "Circular 99/2025/TT-BTC Chart of Accounts with opening balances."
+    },
+    "/users/{userId}/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/BusinessPartner" },
+      "description": "Directory of customers, suppliers, and employees for AR/AP and auto-posting."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductItem" },
+      "description": "Product catalog storing name, weight, thumbnail image, and customer association."
+    },
+    "/users/{userId}/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/ContractRecord" },
+      "description": "Sales/purchase contracts and fixed-term or indefinite labor contracts with expiry reminder tracking."
+    },
+    "/users/{userId}/warehouseOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/WarehouseOrder" },
+      "description": "Customer-specific warehouse dispatch orders tracking ordered quantities per item."
+    },
+    "/users/{userId}/warehouseIssues/{issueId}": {
+      "schema": { "$ref": "#/entities/WarehouseIssueSlip" },
+      "description": "Circular 99/2025/TT-BTC Form 02-VT goods issue slips (Phiếu xuất kho) linked to customer orders."
+    },
+    "/users/{userId}/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/AccountingVoucher" },
+      "description": "Daily double-entry accounting vouchers."
+    },
+    "/users/{userId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/EmployeeRecord" },
+      "description": "Employee roster with salary and social insurance (BHXH/BHYT/BHTN/KPCĐ) settings."
+    },
+    "/users/{userId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Monthly employee attendance, overtime, bonus, and deduction sheets."
+    },
+    "/users/{userId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Authoritative UID-keyed collaborator memberships for role-based access control."
+    },
+    "/workspaceLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/WorkspaceLink" },
+      "description": "Gmail-based workspace invitations and active collaborator links."
+    }
+  }
+}

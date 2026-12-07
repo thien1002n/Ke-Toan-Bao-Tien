@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Kế Toán 99</string>
+    <string name="app_tagline">Kế toán Tổng hợp Doanh nghiệp • Thông tư 99/2025/TT-BTC</string>
+    <string name="sign_in_with_google">Đăng nhập với Google</string>
+    <string name="sign_out">Đăng xuất</string>
+    <string name="nav_dashboard">Tổng quan</string>
+    <string name="nav_vouchers">Chứng từ</string>
+    <string name="nav_ledgers">Sổ sách</string>
+    <string name="nav_reports">Báo cáo TT99</string>
+    <string name="report_b01_title">Báo cáo tình hình tài chính (B01-DN)</string>
+    <string name="report_b02_title">Báo cáo kết quả hoạt động kinh doanh (B02-DN)</string>
+    <string name="report_b03_title">Báo cáo lưu chuyển tiền tệ (B03-DN)</string>
+    <string name="export_report">Xuất BCTC</string>
+    <string name="run_closing">Kết chuyển cuối kỳ</string>
+    <string name="add_voucher">Ghi chứng từ</string>
+    <string name="company_settings">Thông tin doanh nghiệp</string>
+</resources>
